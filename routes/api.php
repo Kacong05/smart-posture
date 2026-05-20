@@ -43,3 +43,7 @@ Route::post('/readings/bulk', [PostureController::class, 'storeBulkReadings']);
 // --- Alerts ---
 Route::get('/alerts', [PostureController::class, 'getAlerts']);
 Route::post('/alerts', [PostureController::class, 'createAlert']);
+
+// --- Vibration Settings (MQTT Publish to ESP32) ---
+Route::get('/vibro/settings', [PostureController::class, 'getVibroSettings']);
+Route::post('/vibro/settings', [PostureController::class, 'setVibroSettings']);

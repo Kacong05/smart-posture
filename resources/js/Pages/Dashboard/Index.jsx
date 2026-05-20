@@ -13,7 +13,10 @@ export default function Dashboard({ user, onLogout }) {
   const [collapsed, setCollapsed] = useState(true)
   const [currentAngle, setCurrentAngle] = useState(0)
   const [bottomAngle, setBottomAngle] = useState(0)
-  const [angleThreshold, setAngleThreshold] = useState(25)
+  const [angleThreshold, setAngleThreshold] = useState(() => {
+    const saved = localStorage.getItem('angleThreshold')
+    return saved !== null ? parseInt(saved) : 25
+  })
   const [isOnline, setIsOnline] = useState(false)
   const [historyData, setHistoryData] = useState([])
   const [chartData, setChartData] = useState({ top: [], bottom: [] })
@@ -138,7 +141,9 @@ export default function Dashboard({ user, onLogout }) {
     }
   }
 
-  function saveThreshold() { }
+  function saveThreshold(val) {
+    localStorage.setItem('angleThreshold', val)
+  }
 
   // Minimalist Icons
   const menuItems = [
@@ -357,6 +362,7 @@ export default function Dashboard({ user, onLogout }) {
                   angleThreshold={angleThreshold}
                   setAngleThreshold={setAngleThreshold}
                   saveThreshold={saveThreshold}
+                  isOnline={isOnline}
                 />
               )}
 

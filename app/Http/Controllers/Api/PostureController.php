@@ -11,6 +11,8 @@ use App\Models\Alert;
 use App\Models\DailySummary;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
+use PhpMqtt\Client\MqttClient;
+use PhpMqtt\Client\ConnectionSettings;
 
 class PostureController extends Controller
 {
@@ -423,6 +425,100 @@ class PostureController extends Controller
             'weekly_chart' => $weeklyChart,
             'devices' => $devices,
             'today_sessions' => $todaySessions->count(),
+        ]);
+    }
+
+    // ==========================================
+    // VIBRATION SETTINGS (MQTT PUBLISH)
+    // ==========================================
+
+    /**
+     * POST /api/vibro/settings — Send vibration settings to ESP32 via MQTT
+     * Body: { trig: 0-3, mode: 0-2 }
+     *   trig: 0=Instan, 1=10 detik, 2=20 detik, 3=30 detik
+     *   mode: 0=Beep-beep, 1=Beep panjang, 2=Eskalasi
+     */
+    public function setVibroSettings(Request $request)
+    {
+        $request->validate([
+            'trig' => 'required|integer|min:0|max:3',
+            'mode' => 'required|integer|min:0|max:2',
+        ]);
+
+        // Cek jika tidak ada perangkat ESP32 yang sedang online/tersambung (terakhir terlihat <= 15 detik yang lalu)
+        $anyOnline = Device::whereNotNull('last_seen_at')
+            ->where('last_seen_at', '>=', Carbon::now()->subSeconds(15))
+            ->exists();
+
+        if (!$anyOnline) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengirim: Perangkat ESP32 tidak tersambung (Offline).',
+            ], 400);
+        }
+
+        $trigLabels = ['Instan', '10 detik', '20 detik', '30 detik'];
+        $modeLabels = ['Beep-beep', 'Beep panjang', 'Eskalasi'];
+
+        $trig = $request->trig;
+        $mode = $request->mode;
+
+        $payload = json_encode(['trig' => $trig, 'mode' => $mode]);
+
+        try {
+            $config = config('mqtt');
+
+            $connectionSettings = (new ConnectionSettings)
+                ->setUsername($config['username'])
+                ->setPassword($config['password'])
+                ->setKeepAliveInterval($config['keep_alive'])
+                ->setConnectTimeout(5);
+
+            $mqtt = new MqttClient(
+                $config['host'],
+                $config['port'],
+                $config['client_id'] . '-publish-' . uniqid()
+            );
+
+            $mqtt->connect($connectionSettings, true);
+            $mqtt->publish('smartposture/set/vibro', $payload, 1);
+            $mqtt->disconnect();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Setelan getaran berhasil dikirim ke perangkat',
+                'data' => [
+                    'trig' => $trig,
+                    'trig_label' => $trigLabels[$trig],
+                    'mode' => $mode,
+                    'mode_label' => $modeLabels[$mode],
+                ],
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengirim ke perangkat: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * GET /api/vibro/settings — Get current vibration settings labels
+     */
+    public function getVibroSettings()
+    {
+        return response()->json([
+            'trig_options' => [
+                ['value' => 0, 'label' => 'Instan'],
+                ['value' => 1, 'label' => '10 detik'],
+                ['value' => 2, 'label' => '20 detik'],
+                ['value' => 3, 'label' => '30 detik'],
+            ],
+            'mode_options' => [
+                ['value' => 0, 'label' => 'Beep-beep', 'desc' => 'Dua denyut pendek berulang'],
+                ['value' => 1, 'label' => 'Beep panjang', 'desc' => 'Satu getaran panjang berulang'],
+                ['value' => 2, 'label' => 'Eskalasi', 'desc' => 'Intensitas naik bertahap'],
+            ],
         ]);
     }
 }
